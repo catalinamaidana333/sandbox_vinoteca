@@ -1,63 +1,59 @@
-USE vinoteca;
-GO
-
--- 1. CREADO DE LA TABLA DE AUDITORÍA
-IF OBJECT_ID('dbo.Auditoria_Vino', 'U') IS NOT NULL
-    DROP TABLE dbo.Auditoria_Vino;
-GO
-
-CREATE TABLE Auditoria_Vino (
-    id_auditoria INT IDENTITY(1,1) PRIMARY KEY,
-    id_vino INT NOT NULL,
-    precio_anterior DECIMAL(12,2),
-    precio_nuevo DECIMAL(12,2),
-    stock_anterior INT,
-    stock_nuevo INT,
-    usuario_modificacion VARCHAR(100) DEFAULT SUSER_SNAME(),
-    fecha_modificacion DATETIME DEFAULT GETDATE(),
-    tipo_operacion VARCHAR(10)
+-- 1. Tabla de auditoría unificada
+CREATE TABLE IF NOT EXISTS auditoria_sistema (
+    id_auditoria INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tabla_afectada VARCHAR(50) NOT NULL,
+    operacion VARCHAR(10) NOT NULL,
+    usuario_rol VARCHAR(100) NOT NULL DEFAULT CURRENT_USER,
+    fecha_hora TIMESTAMP NOT NULL DEFAULT NOW(),
+    datos_anteriores JSONB NULL,
+    datos_nuevos JSONB NULL
 );
-GO
 
--- 2. CREADO DEL TRIGGER DE AUDITORÍA
-IF OBJECT_ID('dbo.trg_Auditoria_Vinos_Update', 'TR') IS NOT NULL
-    DROP TRIGGER dbo.trg_Auditoria_Vinos_Update;
-GO
-
-CREATE TRIGGER trg_Auditoria_Vinos_Update
-ON vino
-AFTER UPDATE
-AS
+-- 2. Función de trigger genérica
+CREATE OR REPLACE FUNCTION fn_auditar_cambios()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
 BEGIN
-    SET NOCOUNT ON;
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO auditoria_sistema (tabla_afectada, operacion, usuario_rol, fecha_hora, datos_anteriores, datos_nuevos)
+        VALUES (TG_TABLE_NAME, TG_OP, CURRENT_USER, NOW(), NULL, to_jsonb(NEW));
+        RETURN NEW;
 
-    -- Solo audita si el UPDATE tocó precio o stock
-    IF UPDATE(precio_venta) OR UPDATE(stock_actual)
-    BEGIN
-        INSERT INTO Auditoria_Vino (
-            id_vino,
-            precio_anterior,
-            precio_nuevo,
-            stock_anterior,
-            stock_nuevo,
-            usuario_modificacion,
-            fecha_modificacion,
-            tipo_operacion
-        )
-        SELECT 
-            d.id_vino,
-            d.precio_venta AS precio_anterior,
-            i.precio_venta AS precio_nuevo,
-            d.stock_actual AS stock_anterior,
-            i.stock_actual AS stock_nuevo,
-            SUSER_SNAME(),
-            GETDATE(),
-            'UPDATE'
-        FROM inserted i
-        INNER JOIN deleted d ON i.id_vino = d.id_vino
-        -- Solo registra si el valor realmente cambió
-        WHERE i.precio_venta <> d.precio_venta
-           OR i.stock_actual <> d.stock_actual;
-    END
+    ELSIF TG_OP = 'UPDATE' THEN
+        -- En la tabla vino, solo audita si cambió precio_venta o stock_actual
+        IF TG_TABLE_NAME = 'vino'
+           AND OLD.precio_venta IS NOT DISTINCT FROM NEW.precio_venta
+           AND OLD.stock_actual IS NOT DISTINCT FROM NEW.stock_actual THEN
+            RETURN NEW;
+        END IF;
+
+        INSERT INTO auditoria_sistema (tabla_afectada, operacion, usuario_rol, fecha_hora, datos_anteriores, datos_nuevos)
+        VALUES (TG_TABLE_NAME, TG_OP, CURRENT_USER, NOW(), to_jsonb(OLD), to_jsonb(NEW));
+        RETURN NEW;
+
+    ELSIF TG_OP = 'DELETE' THEN
+        INSERT INTO auditoria_sistema (tabla_afectada, operacion, usuario_rol, fecha_hora, datos_anteriores, datos_nuevos)
+        VALUES (TG_TABLE_NAME, TG_OP, CURRENT_USER, NOW(), to_jsonb(OLD), NULL);
+        RETURN OLD;
+    END IF;
+
+    RETURN NULL;
 END;
-GO
+$$;
+
+-- 3. Vincular triggers a las tablas clave
+DROP TRIGGER IF EXISTS trg_auditoria_vino ON vino;
+CREATE TRIGGER trg_auditoria_vino
+AFTER INSERT OR UPDATE OR DELETE ON vino
+FOR EACH ROW EXECUTE FUNCTION fn_auditar_cambios();
+
+DROP TRIGGER IF EXISTS trg_auditoria_venta ON venta;
+CREATE TRIGGER trg_auditoria_venta
+AFTER INSERT OR UPDATE OR DELETE ON venta
+FOR EACH ROW EXECUTE FUNCTION fn_auditar_cambios();
+
+DROP TRIGGER IF EXISTS trg_auditoria_historial_precio ON historial_precio;
+CREATE TRIGGER trg_auditoria_historial_precio
+AFTER INSERT OR UPDATE OR DELETE ON historial_precio
+FOR EACH ROW EXECUTE FUNCTION fn_auditar_cambios();
