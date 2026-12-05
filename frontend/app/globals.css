@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+:root {
+  --bg-cream: #FAF7F2;
+  --bg-parchment: #F3EDE4;
+  --bg-card: #FFFFFF;
+  --text-ink: #2A1F1D;
+  --text-muted: #6B5B57;
+  --border-subtle: #E5DDD2;
+  --accent-wine: #6B1D2F;
+  --accent-wine-hover: #531523;
+  --accent-bottle: #1E3F32;
+  --accent-gold: #B8860B;
+}
+
+@theme inline {
+  --color-background: var(--bg-cream);
+  --color-foreground: var(--text-ink);
+  --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  background-color: var(--bg-cream);
+  color: var(--text-ink);
+}
+
+/* Custom subtle scrollbars for editorial feel and console */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D5C9B8;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B8A995;
+}
+
+.console-scroll::-webkit-scrollbar-thumb {
+  background: #3D3330;
+}
+
+.console-scroll::-webkit-scrollbar-thumb:hover {
+  background: #574944;
+}
