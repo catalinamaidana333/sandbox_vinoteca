@@ -3,13 +3,16 @@
 import React, { useState } from "react";
 import { useSandbox } from "@/context/SandboxContext";
 import { fetchBenchmark } from "@/lib/api";
-import type { BenchmarkSummary } from "@/types/vinoteca";
 
 export function BenchmarkLab() {
-  const { pushTelemetry } = useSandbox();
+  const {
+    pushTelemetry,
+    benchmarkSeqResult: seqResult,
+    setBenchmarkSeqResult: setSeqResult,
+    benchmarkIdxResult: idxResult,
+    setBenchmarkIdxResult: setIdxResult,
+  } = useSandbox();
   const [loadingMode, setLoadingMode] = useState<"seq" | "idx" | null>(null);
-  const [seqResult, setSeqResult] = useState<BenchmarkSummary | null>(null);
-  const [idxResult, setIdxResult] = useState<BenchmarkSummary | null>(null);
   const [activePlanView, setActivePlanView] = useState<"seq" | "idx">("idx");
 
   const runBenchmark = async (indexed: boolean) => {
@@ -197,6 +200,22 @@ export function BenchmarkLab() {
                   <span className="font-semibold">
                     {displayedPlan.execution_time_ms_pg} ms
                   </span>
+                  {displayedPlan.heap_fetches !== undefined &&
+                    displayedPlan.heap_fetches !== null && (
+                      <>
+                        {" "}
+                        · Heap Fetches:{" "}
+                        <span
+                          className={`font-semibold ${
+                            displayedPlan.heap_fetches === 0
+                              ? "text-[#1E3F32]"
+                              : "text-[#92400E]"
+                          }`}
+                        >
+                          {displayedPlan.heap_fetches}
+                        </span>
+                      </>
+                    )}
                 </p>
               </div>
 

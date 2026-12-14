@@ -54,6 +54,7 @@ export interface BenchmarkSummary {
   node_type: string | null;
   subplan_node_type: string | null;
   index_name: string | null;
+  heap_fetches?: number | null;
   planning_time_ms: number;
   execution_time_ms_pg: number;
   actual_rows: number;

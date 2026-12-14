@@ -15,6 +15,7 @@ import {
 import type {
   ApiResponse,
   AuditoriaRecord,
+  BenchmarkSummary,
   PgRole,
   Producto,
   TelemetryEntry,
@@ -36,6 +37,10 @@ interface SandboxContextValue {
   clearTelemetry: () => void;
   resetting: boolean;
   handleResetSandbox: () => Promise<void>;
+  benchmarkSeqResult: BenchmarkSummary | null;
+  setBenchmarkSeqResult: (res: BenchmarkSummary | null) => void;
+  benchmarkIdxResult: BenchmarkSummary | null;
+  setBenchmarkIdxResult: (res: BenchmarkSummary | null) => void;
   toasts: ToastMessage[];
   addToast: (toast: Omit<ToastMessage, "id">) => void;
   dismissToast: (id: string) => void;
@@ -61,6 +66,10 @@ export function SandboxProvider({ children }: { children: React.ReactNode }) {
   const [latestAuditId, setLatestAuditId] = useState<number | null>(null);
   const [telemetryLogs, setTelemetryLogs] = useState<TelemetryEntry[]>([]);
   const [resetting, setResetting] = useState<boolean>(false);
+  const [benchmarkSeqResult, setBenchmarkSeqResult] =
+    useState<BenchmarkSummary | null>(null);
+  const [benchmarkIdxResult, setBenchmarkIdxResult] =
+    useState<BenchmarkSummary | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismissToast = useCallback((id: string) => {
@@ -143,6 +152,8 @@ export function SandboxProvider({ children }: { children: React.ReactNode }) {
 
     if (res.ok) {
       setLatestAuditId(null);
+      setBenchmarkSeqResult(null);
+      setBenchmarkIdxResult(null);
       await Promise.all([refreshProductos(false), refreshAuditoria(false)]);
       addToast({
         type: "success",
@@ -204,6 +215,10 @@ export function SandboxProvider({ children }: { children: React.ReactNode }) {
         clearTelemetry,
         resetting,
         handleResetSandbox,
+        benchmarkSeqResult,
+        setBenchmarkSeqResult,
+        benchmarkIdxResult,
+        setBenchmarkIdxResult,
         toasts,
         addToast,
         dismissToast,

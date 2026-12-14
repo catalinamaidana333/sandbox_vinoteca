@@ -7,7 +7,7 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg import sql
 
-from db import build_response, close_pool, format_pg_error, get_pool
+from db import build_response, close_pool, format_pg_error, get_database_url, get_pool
 from schemas import ApiResponse, RbacTestRequest, VentaRequest
 
 
@@ -156,6 +156,18 @@ def registrar_venta(body: VentaRequest):
         )
 
 
+def _find_scan_node(node: dict) -> dict | None:
+    """Busca recursivamente el nodo de escaneo (Index Only Scan, Index Scan o Seq Scan) en el plan."""
+    node_type = node.get("Node Type", "")
+    if "Scan" in node_type:
+        return node
+    for child in node.get("Plans") or []:
+        found = _find_scan_node(child)
+        if found is not None:
+            return found
+    return None
+
+
 @app.get("/api/benchmark", response_model=ApiResponse, tags=["Optimización"])
 def ejecutar_benchmark(
     indexed: bool = Query(
@@ -168,7 +180,7 @@ def ejecutar_benchmark(
     target_query = (
         "SELECT COUNT(*) AS total_ventas, COALESCE(SUM(monto_total), 0) AS ingresos_totales "
         "FROM venta "
-        "WHERE fecha_hora BETWEEN '2022-01-01 00:00:00' AND '2023-12-31 23:59:59'"
+        "WHERE fecha_hora BETWEEN '2025-11-01 00:00:00' AND '2025-12-31 23:59:59'"
     )
     explain_query = f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {target_query};"
 
@@ -197,12 +209,14 @@ def ejecutar_benchmark(
 
         plan_json = explain_row["QUERY PLAN"][0]
         root_plan = plan_json.get("Plan", {})
+        scan_node = _find_scan_node(root_plan) or {}
 
         summary = {
             "indexed_mode": indexed,
             "node_type": root_plan.get("Node Type"),
-            "subplan_node_type": (root_plan.get("Plans") or [{}])[0].get("Node Type"),
-            "index_name": (root_plan.get("Plans") or [{}])[0].get("Index Name"),
+            "subplan_node_type": scan_node.get("Node Type"),
+            "index_name": scan_node.get("Index Name"),
+            "heap_fetches": scan_node.get("Heap Fetches"),
             "planning_time_ms": plan_json.get("Planning Time"),
             "execution_time_ms_pg": plan_json.get("Execution Time"),
             "actual_rows": root_plan.get("Actual Rows"),
@@ -327,21 +341,37 @@ def probar_rbac(body: RbacTestRequest):
 
 @app.post("/api/reset", response_model=ApiResponse, tags=["Sandbox"])
 def reiniciar_sandbox():
-    """Ejecuta el procedimiento almacenado reset_sandbox() para restaurar el estado inicial."""
+    """Ejecuta reset_sandbox() y reconstruye el Visibility Map con VACUUM ANALYZE."""
     start = time.perf_counter()
-    query = "CALL reset_sandbox();"
+    reset_query = "CALL reset_sandbox();"
+    maintenance_queries = [
+        "DISCARD ALL;",
+        "VACUUM ANALYZE venta;",
+        "VACUUM ANALYZE detalle_venta;",
+        "VACUUM ANALYZE venta_pago;",
+        "VACUUM ANALYZE vino;",
+    ]
+    sql_display = "\n".join([reset_query, *maintenance_queries])
 
     try:
         with get_pool().connection() as conn:
             with conn.transaction():
-                conn.execute(query)
+                conn.execute(reset_query)
+
+        # VACUUM debe ejecutarse fuera de cualquier bloque de transacción
+        with psycopg.connect(get_database_url(), autocommit=True) as maint_conn:
+            for maint_query in maintenance_queries:
+                maint_conn.execute(maint_query)
 
         return build_response(
             ok=True,
             status_code=200,
             start_time=start,
-            sql_executed=query,
-            db_message="Sandbox reiniciado: ventas de prueba eliminadas, stock del vino 7 en 1 y auditoría truncada.",
+            sql_executed=sql_display,
+            db_message=(
+                "Sandbox reiniciado y Visibility Map reconstruido (VACUUM ANALYZE): "
+                "ventas de prueba eliminadas, stock del vino 7 en 1 y auditoría truncada."
+            ),
             data={"reset": True},
         )
     except psycopg.Error as exc:
@@ -349,6 +379,6 @@ def reiniciar_sandbox():
             ok=False,
             status_code=500,
             start_time=start,
-            sql_executed=query,
+            sql_executed=sql_display,
             db_message=format_pg_error(exc),
         )
